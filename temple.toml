@@ -42,7 +42,13 @@ max_files = 24
 # the cost is tests — they are what stop the next port from silently
 # dropping the check again, which is exactly what v0.3.0 did.
 # Budget set to 1250 — raised on purpose, documented here, same commit.
-max_lines = 1250
+#
+# Raised to 1425 for the silent passes. The self-check measured 1388 and
+# failed the build. Nearly all of the +174 lines are failclosed_test.go
+# (+151): one test for each way that a check could stop early, or never run,
+# and still report a pass. The rest is the errors that now get reported.
+# Budget set to 1425 — raised on purpose, documented here, same commit.
+max_lines = 1425
 
 # Was 0 through v0.3.0 — and it was a lie. The deps check only knew how to
 # read pyproject.toml and requirements.txt, so on this Go repo it found no

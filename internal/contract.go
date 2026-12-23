@@ -4,6 +4,7 @@ package internal
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/BurntSushi/toml"
 )
@@ -32,11 +33,24 @@ type rawTOML struct {
 	Scope Contract `toml:"scope"`
 }
 
-// LoadContract reads and parses a temple.toml file.
+// LoadContract reads and parses a temple.toml file. A key that temple does not
+// know is an error: `max_line = 5` would otherwise be a budget that nobody
+// enforces, and a contract without [scope] would declare nothing at all.
 func LoadContract(path string) (*Contract, error) {
 	var raw rawTOML
-	if _, err := toml.DecodeFile(path, &raw); err != nil {
+	meta, err := toml.DecodeFile(path, &raw)
+	if err != nil {
 		return nil, fmt.Errorf("temple: could not parse %s: %w", path, err)
+	}
+	if !meta.IsDefined("scope") {
+		return nil, fmt.Errorf("temple: %s has no [scope] table, so it declares no rules", path)
+	}
+	if unknown := meta.Undecoded(); len(unknown) > 0 {
+		names := make([]string, len(unknown))
+		for i, k := range unknown {
+			names[i] = k.String()
+		}
+		return nil, fmt.Errorf("temple: %s has keys that temple does not know: %s", path, strings.Join(names, ", "))
 	}
 	c := raw.Scope
 	if len(c.CountExt) == 0 {

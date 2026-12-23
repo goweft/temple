@@ -1,9 +1,9 @@
 package internal
 
 import (
-	"bufio"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -51,46 +51,35 @@ func CountDeps(c *Contract, root string) *DepResult {
 
 // parseGoMod counts direct requires in a go.mod. Requires marked "// indirect"
 // are transitive — pulled in by a direct dep, not chosen — and do not count
-// against the ceiling. Handles both the single-line and parenthesised forms.
+// against the ceiling. Handles both the single-line and parenthesised forms,
+// with whatever spacing Go itself accepts: `require(` opens a block too.
 func parseGoMod(path, name string) *DepResult {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil
-	}
-	defer f.Close()
-
 	n := 0
 	inBlock := false
-	sc := bufio.NewScanner(f)
-	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
-		if i := strings.Index(line, "//"); i >= 0 {
-			if strings.Contains(line[i:], "indirect") {
-				continue
-			}
-			line = strings.TrimSpace(line[:i])
-		}
-		if line == "" {
-			continue
-		}
+	err := eachLine(path, func(_ int, line string) {
+		line, comment, _ := strings.Cut(line, "//")
+		line = strings.TrimSpace(line)
+		rest, isRequire := strings.CutPrefix(line, "require")
 		switch {
-		case inBlock:
-			if line == ")" {
-				inBlock = false
-				continue
-			}
-			n++
-		case line == "require (":
+		case line == "":
+		case inBlock && line == ")":
+			inBlock = false
+		case isRequire && !inBlock && strings.TrimSpace(rest) == "(":
 			inBlock = true
-		case strings.HasPrefix(line, "require "):
-			n++
+		case inBlock || isRequire && strings.TrimSpace(rest) != rest:
+			if !indirect.MatchString(comment) {
+				n++
+			}
 		}
-	}
-	if sc.Err() != nil {
+	})
+	if err != nil {
 		return nil
 	}
 	return &DepResult{Count: n, From: name}
 }
+
+// indirect matches the comment by which Go marks a transitive require.
+var indirect = regexp.MustCompile(`^\s*indirect\s*(;|$)`)
 
 type pyproject struct {
 	Project struct {
@@ -107,18 +96,15 @@ func parsePyproject(path, name string) *DepResult {
 }
 
 func parseRequirements(path, name string) *DepResult {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil
-	}
-	defer f.Close()
 	n := 0
-	sc := bufio.NewScanner(f)
-	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
+	err := eachLine(path, func(_ int, line string) {
+		line = strings.TrimSpace(line)
 		if line != "" && !strings.HasPrefix(line, "#") {
 			n++
 		}
+	})
+	if err != nil {
+		return nil
 	}
 	return &DepResult{Count: n, From: name}
 }

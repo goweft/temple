@@ -35,7 +35,7 @@ func globToRegex(pattern string) *regexp.Regexp {
 			b.WriteString(`[^/]`)
 			i++
 		default:
-			b.WriteString(regexp.QuoteMeta(string(c)))
+			b.WriteString(regexp.QuoteMeta(pattern[i : i+1])) // a byte, not a rune: keeps UTF-8 whole
 			i++
 		}
 	}

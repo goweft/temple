@@ -41,6 +41,8 @@ forbid = ["import requests", "TODO: framework"]
 
 If a budget is declared and temple can't find a manifest to measure it against, that's
 a failure — not a silent pass. A check that couldn't run is not a check that passed.
+The same goes for a source file temple can't read, and for a key it doesn't know: a
+misspelled budget is an error (exit `2`), not a rule that quietly never applies.
 
 ## Run it
 

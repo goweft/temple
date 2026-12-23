@@ -2,7 +2,7 @@ package internal
 
 import (
 	"bufio"
-	"bytes"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -28,27 +28,27 @@ func TrackedFiles(root string) ([]string, error) {
 }
 
 func gitLsFiles(root string) ([]string, error) {
-	cmd := exec.Command("git", "-C", root, "ls-files")
+	// -z: names are separated by NUL and never quoted. Without it git prints
+	// "caf\303\251.py", quotes included, and the file matches nothing.
+	cmd := exec.Command("git", "-C", root, "ls-files", "-z")
 	out, err := cmd.Output()
 	if err != nil {
 		return nil, err
 	}
 	var files []string
-	sc := bufio.NewScanner(bytes.NewReader(out))
-	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
-		if line != "" {
-			files = append(files, filepath.Join(root, filepath.FromSlash(line)))
+	for _, name := range strings.Split(string(out), "\x00") {
+		if name != "" {
+			files = append(files, filepath.Join(root, filepath.FromSlash(name)))
 		}
 	}
-	return files, sc.Err()
+	return files, nil
 }
 
 func walkFiles(root string) ([]string, error) {
 	var files []string
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
-			return nil // skip unreadable entries
+			return err // an unreadable directory may hide anything
 		}
 		if d.IsDir() {
 			if walkSkip[d.Name()] {
@@ -62,19 +62,37 @@ func walkFiles(root string) ([]string, error) {
 	return files, err
 }
 
-// CountLines returns the number of newline-terminated lines in a file.
-func CountLines(path string) int {
+// eachLine calls fn with each line of a file and its number, from 1. Lines can
+// be any length: bufio.Scanner stops for good at the first one over 64 KB. A
+// directory (a submodule, say) has no lines. An error means that the file was
+// not read to the end, and callers must not treat that as a pass.
+func eachLine(path string, fn func(n int, line string)) error {
 	f, err := os.Open(path)
 	if err != nil {
-		return 0
+		return err
 	}
 	defer f.Close()
-	n := 0
-	sc := bufio.NewScanner(f)
-	for sc.Scan() {
-		n++
+	if info, err := f.Stat(); err == nil && info.IsDir() {
+		return nil
 	}
-	return n
+	r := bufio.NewReader(f)
+	for n := 1; ; n++ {
+		line, err := r.ReadString('\n')
+		if err != nil && err != io.EOF {
+			return err
+		}
+		if line == "" {
+			return nil
+		}
+		fn(n, strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r"))
+	}
+}
+
+// CountLines returns the number of lines in a file.
+func CountLines(path string) (int, error) {
+	n := 0
+	err := eachLine(path, func(int, string) { n++ })
+	return n, err
 }
 
 // HasExt reports whether path has one of the given extensions.

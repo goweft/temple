@@ -1,9 +1,7 @@
 package internal
 
 import (
-	"bufio"
 	"fmt"
-	"os"
 	"regexp"
 	"strings"
 )
@@ -33,17 +31,11 @@ func Run(root string, c *Contract) ([]Finding, Stats, error) {
 
 	var findings []Finding
 	findings = append(findings, checkStructure(c, root, files)...)
-	findings = append(findings, checkCounts(c, root, files)...)
+	lines, unread := countSource(c, root, files)
+	findings = append(findings, checkCounts(c, len(files), lines, unread)...)
 	findings = append(findings, checkDeps(c, root)...)
 	findings = append(findings, checkForbid(c, root, files)...)
 
-	// build stats
-	lines := 0
-	for _, f := range files {
-		if HasExt(f, c.CountExt) {
-			lines += CountLines(f)
-		}
-	}
 	stats := Stats{Files: len(files), Lines: lines}
 	if dr := CountDeps(c, root); dr != nil {
 		n := dr.Count
@@ -72,24 +64,42 @@ func checkStructure(c *Contract, root string, files []string) []Finding {
 	return out
 }
 
-// checkCounts — file count and source line budget.
-func checkCounts(c *Contract, root string, files []string) []Finding {
+// unreadable is the finding for a file that a check could not read to the end.
+func unreadable(check, rel string) Finding {
+	return newFinding(check, "file could not be read, so it was not checked", rel, 0)
+}
+
+// countSource counts the lines of the source files, and lists those that could
+// not be read to the end.
+func countSource(c *Contract, root string, files []string) (lines int, unread []string) {
+	for _, f := range files {
+		if HasExt(f, c.CountExt) {
+			n, err := CountLines(f)
+			lines += n
+			if err != nil {
+				unread = append(unread, RelPosix(root, f))
+			}
+		}
+	}
+	return lines, unread
+}
+
+// checkCounts — file count and source line budget. Fails closed: a file that
+// could not be counted is a finding, not zero lines.
+func checkCounts(c *Contract, files, lines int, unread []string) []Finding {
 	var out []Finding
-	if c.MaxFiles != nil && len(files) > *c.MaxFiles {
+	if c.MaxFiles != nil && files > *c.MaxFiles {
 		out = append(out, newFinding("files",
-			fmt.Sprintf("tracked file count %d exceeds ceiling %d", len(files), *c.MaxFiles),
+			fmt.Sprintf("tracked file count %d exceeds ceiling %d", files, *c.MaxFiles),
 			"", 0))
 	}
 	if c.MaxLines != nil {
-		total := 0
-		for _, f := range files {
-			if HasExt(f, c.CountExt) {
-				total += CountLines(f)
-			}
+		for _, rel := range unread {
+			out = append(out, unreadable("lines", rel))
 		}
-		if total > *c.MaxLines {
+		if lines > *c.MaxLines {
 			out = append(out, newFinding("lines",
-				fmt.Sprintf("source line count %d exceeds budget %d", total, *c.MaxLines),
+				fmt.Sprintf("source line count %d exceeds budget %d", lines, *c.MaxLines),
 				"", 0))
 		}
 	}
@@ -122,7 +132,8 @@ func checkDeps(c *Contract, root string) []Finding {
 	return nil
 }
 
-// checkForbid — no forbidden pattern may appear in source files.
+// checkForbid — no forbidden pattern may appear in source files. Fails closed:
+// a file that could not be searched is a finding.
 func checkForbid(c *Contract, root string, files []string) []Finding {
 	if len(c.Forbid) == 0 {
 		return nil
@@ -138,15 +149,7 @@ func checkForbid(c *Contract, root string, files []string) []Finding {
 			continue
 		}
 		rel := RelPosix(root, f)
-		fh, err := os.Open(f)
-		if err != nil {
-			continue
-		}
-		sc := bufio.NewScanner(fh)
-		lineno := 0
-		for sc.Scan() {
-			lineno++
-			line := sc.Text()
+		err := eachLine(f, func(lineno int, line string) {
 			for i, rx := range compiled {
 				if rx.MatchString(line) {
 					out = append(out, newFinding("forbid",
@@ -154,8 +157,10 @@ func checkForbid(c *Contract, root string, files []string) []Finding {
 						rel, lineno))
 				}
 			}
+		})
+		if err != nil {
+			out = append(out, unreadable("forbid", rel))
 		}
-		fh.Close()
 	}
 	return out
 }
