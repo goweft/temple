@@ -7,11 +7,11 @@ branding:
 inputs:
   version:
     description: >-
-      temple release to install: a tag (v0.3.1), a bare version (0.3.1), or "latest".
+      temple release to install: a tag (v0.4.0), a bare version (0.4.0), or "latest".
       Defaults to the release this action ships with, so pinning the action pins the
       binary. "latest" is resolved at run time and is not reproducible.
     required: false
-    default: "v0.3.1"
+    default: "v0.4.0"
   github-token:
     description: >-
       Token used to resolve "latest" through the GitHub API. Only read when

@@ -110,7 +110,7 @@ Inputs, all optional:
 
 | input | default | meaning |
 |---|---|---|
-| `version` | the release this action ships with | a tag (`v0.3.1`), a bare version (`0.3.1`), or `latest`. Pinning the action pins the binary; `latest` is resolved at run time and is not reproducible. |
+| `version` | the release this action ships with | a tag (`v0.4.0`), a bare version (`0.4.0`), or `latest`. Pinning the action pins the binary; `latest` is resolved at run time and is not reproducible. |
 | `github-token` | `${{ github.token }}` | used only to resolve `latest`; unauthenticated lookups are rate-limited on shared runner IPs. |
 | `config` | `temple.toml` | path to the scope contract. |
 | `root` | `.` | repo root to inspect. |
@@ -161,7 +161,7 @@ Run temple at the repo root (the default) so SARIF paths resolve against your fi
 **Locally**, download the platform binary from a [release](https://github.com/goweft/temple/releases) and verify it against the release's `checksums.txt`:
 
 ```bash
-VERSION=0.3.1
+VERSION=0.4.0
 OS=linux        # or darwin; windows ships a .zip
 ARCH=amd64      # or arm64
 ASSET="temple_${VERSION}_${OS}_${ARCH}.tar.gz"
@@ -174,7 +174,7 @@ tar xzf "$ASSET" temple
 Or, with a Go toolchain:
 
 ```bash
-go install github.com/goweft/temple/cmd/temple@v0.3.1
+go install github.com/goweft/temple/cmd/temple@v0.4.0
 ```
 
 ## Scope (temple's own "does NOT do")
@@ -195,6 +195,8 @@ Shipped in **v0.2.0**: `--format sarif` for GitHub code-scanning annotations —
 Shipped in **v0.3.0**: ported to Go — a static, zero-runtime binary distributed via `goreleaser`, so the GitHub Action no longer needs Python on the runner.
 
 Shipped in **v0.3.1**: the deps check now reads `go.mod` (the Python-only port had quietly gone blind to its own dependency, and `max_deps` sat unenforced); `checkDeps` fails closed on a declared ceiling with no parseable manifest, instead of passing silently; the GitHub Action verifies release checksums before running anything it downloads.
+
+Shipped in **v0.4.0**: seven ways that a broken contract still passed are closed — misspelled keys, a missing `[scope]` table, lines over 64 KB, unreadable files, non-ASCII names, and two in the dependency count. A repo that was only passing because a check stopped early will now fail.
 
 Deliberately still not in temple:
 
